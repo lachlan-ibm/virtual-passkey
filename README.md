@@ -139,6 +139,8 @@ if (exported) {
 
 **Supported Key Types:**
 - **ES256 (ECDSA with P-256)**: Elliptic curve keys using the prime256v1 curve
+- **ES384 (ECDSA with P-384)**: Elliptic curve keys using the secp384r1 curve
+- **ES512 (ECDSA with P-521)**: Elliptic curve keys using the secp521r1 curve
 - **RS256 (RSA with SHA-256)**: RSA keys with 2048-bit modulus
 - **Ed25519 (EdDSA)**: Edwards-curve Digital Signature Algorithm
 - **ML-DSA-44 (Module-Lattice-Based DSA)**: Post-quantum signature algorithm (FIPS 204)
@@ -148,6 +150,12 @@ if (exported) {
 ```bash
 # Generate ES256 (P-256) key
 openssl ecparam -name prime256v1 -genkey -noout -out es256-private-key.pem
+
+# Generate ES384 (P-384) key
+openssl ecparam -name secp384r1 -genkey -noout -out es384-private-key.pem
+
+# Generate ES512 (P-521) key
+openssl ecparam -name secp521r1 -genkey -noout -out es512-private-key.pem
 
 # Generate RS256 (RSA 2048) key
 openssl genrsa -out rsa-private-key.pem 2048
@@ -284,7 +292,7 @@ async function completeWebAuthnFlow() {
     // Attestation type
     attestationType: 'none',
     // Supported algorithms
-    supportedAlgorithmIDs: [-7, -257, -8, -48], // ES256, RS256, Ed25519, ML-DSA-44
+    supportedAlgorithmIDs: [-7, -35, -36, -257, -8, -48], // ES256, ES384, ES512, RS256, Ed25519, ML-DSA-44
   });
 
   console.log('Server generated registration options');
@@ -498,6 +506,8 @@ This authenticator supports the following COSE algorithms:
 | Algorithm | COSE ID | Description | Key Size | Signature Size |
 |-----------|---------|-------------|----------|----------------|
 | ES256 | -7 | ECDSA with P-256 and SHA-256 | 256-bit | ~72 bytes (DER) |
+| ES384 | -35 | ECDSA with P-384 and SHA-384 | 384-bit | ~104 bytes (DER) |
+| ES512 | -36 | ECDSA with P-521 and SHA-512 | 521-bit | ~139 bytes (DER) |
 | RS256 | -257 | RSASSA-PKCS1-v1_5 with SHA-256 | 2048-bit | 256 bytes |
 | Ed25519 | -8 | EdDSA with Ed25519 curve | 256-bit | 64 bytes |
 | ML-DSA-44 | -48 | Module-Lattice-Based DSA (FIPS 204) | 1312 bytes | 2420 bytes |

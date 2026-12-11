@@ -27,6 +27,8 @@ export class CBOREncoder {
       this.encodeByteString(value);
     } else if (Array.isArray(value)) {
       this.encodeArray(value);
+    } else if (value instanceof Map) {
+      this.encodeMap(value);
     } else if (typeof value === 'object') {
       this.encodeMap(value);
     }
@@ -123,13 +125,21 @@ export class CBOREncoder {
     }
   }
 
-  private encodeMap(value: Record<string, any>): void {
-    // Sort keys lexicographically for WebAuthn compliance
-    const entries = Object.entries(value).sort((a, b) => {
-      const aKey = typeof a[0] === 'string' ? a[0] : String(a[0]);
-      const bKey = typeof b[0] === 'string' ? b[0] : String(b[0]);
-      return aKey.localeCompare(bKey);
-    });
+  private encodeMap(value: Map<string | number, any> | Record<string, any>): void {
+    let entries: Array<[string | number, any]>;
+    if (value instanceof Map) {
+      // CTAP2 canonical order: major type, then encoded length, then bytewise
+      entries = [...value.entries()]
+        .map(([k, v]) => ({ k, v, enc: new CBOREncoder().encode(k) }))
+        .sort((a, b) =>
+          ((a.enc[0] >> 5) - (b.enc[0] >> 5)) ||
+          (a.enc.length - b.enc.length) ||
+          Buffer.compare(a.enc, b.enc))
+        .map(({ k, v }): [string | number, any] => [k, v]);
+    } else {
+      // Sort keys lexicographically for WebAuthn compliance
+      entries = Object.entries(value).sort((a, b) => a[0].localeCompare(b[0]));
+    }
     
     const length = entries.length;
     

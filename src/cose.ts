@@ -7,13 +7,13 @@ import { CBOREncoder } from './cbor';
 /**
  * Encode a COSE key for WebAuthn
  * @param publicKey - The public key bytes
- * @param algorithm - The algorithm (-7 for ES256, -257 for RS256)
+ * @param algorithm - The algorithm (-7 for ES256, -35 for ES384, -36 for ES512, -257 for RS256, -8 for EdDSA, -48 for ML-DSA-44)
  */
 export function encodeCOSEPublicKey(publicKey: Uint8Array, algorithm: number): Uint8Array {
   const encoder = new CBOREncoder();
   
-  if (algorithm === -7) {
-    return encodeECDSAKey(encoder, publicKey);
+  if (algorithm === -7 || algorithm === -35 || algorithm === -36) {
+    return encodeECDSAKey(encoder, publicKey, algorithm);
   } else if (algorithm === -257) {
     return encodeRSAKey(encoder, publicKey);
   } else if (algorithm === -8) {
@@ -31,34 +31,36 @@ function encodeRSAKey(encoder: CBOREncoder, publicKey: Uint8Array): Uint8Array {
   const { n, e } = extractRSAPublicKey(publicKey);
   
   // COSE key format for RS256
-  const coseKey = {
-    1: 3,        // kty: RSA
-    3: -257,     // alg: RS256
-    '-1': n,     // n: modulus
-    '-2': e      // e: exponent
-  };
+  const coseKey = new Map<number, any>([
+    [1, 3],        // kty: RSA
+    [3, -257],     // alg: RS256
+    [-1, n],       // n: modulus
+    [-2, e]        // e: exponent
+  ]);
   return encoder.encode(coseKey);
 }
 
-function encodeECDSAKey(encoder: CBOREncoder, publicKey: Uint8Array): Uint8Array {
-  // ES256 (ECDSA with P-256 and SHA-256)
-  // Public key is 65 bytes: 0x04 + 32-byte X + 32-byte Y
-  if (publicKey.length !== 65 || publicKey[0] !== 0x04) {
-    throw new Error('Invalid ES256 public key format');
+const EC_PARAMS: Record<number, { crv: number; size: number }> = {
+  [-7]:  { crv: 1, size: 32 },
+  [-35]: { crv: 2, size: 48 },
+  [-36]: { crv: 3, size: 66 },
+};
+
+function encodeECDSAKey(encoder: CBOREncoder, publicKey: Uint8Array, algorithm: number): Uint8Array {
+  const { crv, size } = EC_PARAMS[algorithm];
+  if (publicKey.length !== 1 + 2 * size || publicKey[0] !== 0x04) {
+    throw new Error(`Invalid EC public key format for alg ${algorithm}`);
   }
-  
-  const x = publicKey.slice(1, 33);
-  const y = publicKey.slice(33, 65);
-  
-  // COSE key format for ES256
-  const coseKey = {
-    1: 2,        // kty: EC2
-    3: -7,       // alg: ES256
-    '-1': 1,     // crv: P-256
-    '-2': x,     // x coordinate
-    '-3': y      // y coordinate
-  };
-  
+  const x = publicKey.slice(1, 1 + size);
+  const y = publicKey.slice(1 + size);
+
+  const coseKey = new Map<number, any>([
+    [1, 2],          // kty: EC2
+    [3, algorithm],  // alg
+    [-1, crv],       // crv
+    [-2, x],         // x
+    [-3, y]          // y
+  ]);
   return encoder.encode(coseKey);
 }
 
@@ -69,12 +71,12 @@ function encodeED25519Key(encoder: CBOREncoder, publicKey: Uint8Array): Uint8Arr
   }
   
   // COSE key format for Ed25519
-  const coseKey = {
-    1: 1,        // kty: OKP (Octet Key Pair)
-    3: -8,       // alg: EdDSA
-    '-1': 6,     // crv: Ed25519
-    '-2': publicKey  // x: public key bytes
-  };
+  const coseKey = new Map<number, any>([
+    [1, 1],          // kty: OKP (Octet Key Pair)
+    [3, -8],         // alg: EdDSA
+    [-1, 6],         // crv: Ed25519
+    [-2, publicKey]  // x: public key bytes
+  ]);
   
   return encoder.encode(coseKey);
 }
@@ -87,11 +89,11 @@ function encodeMLDSA44Key(encoder: CBOREncoder, publicKey: Uint8Array): Uint8Arr
   
   // COSE key format for ML-DSA-44
   // Using OKP (Octet Key Pair) key type with ML-DSA-44 algorithm
-  const coseKey = {
-    1: 1,        // kty: OKP (Octet Key Pair)
-    3: -48,      // alg: ML-DSA-44 (IANA registered value)
-    '-1': publicKey  // x: public key bytes
-  };
+  const coseKey = new Map<number, any>([
+    [1, 1],          // kty: OKP (Octet Key Pair)
+    [3, -48],        // alg: ML-DSA-44 (IANA registered value)
+    [-1, publicKey]  // x: public key bytes
+  ]);
   
   return encoder.encode(coseKey);
 }

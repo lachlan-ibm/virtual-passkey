@@ -34,24 +34,21 @@ export function generateOrigin(rpId: string): string {
   return `https://${rpId}`;
 }
 
+const EC_CURVES: Record<number, { curve: string; size: number; hash: string }> = {
+  [-7]:  { curve: 'prime256v1', size: 65,  hash: 'SHA256' },
+  [-35]: { curve: 'secp384r1',  size: 97,  hash: 'SHA384' },
+  [-36]: { curve: 'secp521r1',  size: 133, hash: 'SHA512' },
+};
+
 /**
  * Generate a key pair for the specified algorithm
  */
 export function generateKeyPair(algorithm: number): KeyPairResult {
-  if (algorithm === -7) {
-    // ES256: ECDSA with P-256 curve
-    const keyPair = crypto.generateKeyPairSync('ec', {
-      namedCurve: 'prime256v1'
-    });
-    
-    // Extract raw public key (65 bytes: 0x04 + X + Y)
-    const publicKeyDer = keyPair.publicKey.export({ type: 'spki', format: 'der' }) as Buffer;
-    const publicKeyBytes = new Uint8Array(publicKeyDer.slice(-65));
-    
-    return {
-      privateKey: keyPair.privateKey,
-      publicKeyBytes
-    };
+  const ec = EC_CURVES[algorithm];
+  if (ec) {
+    const keyPair = crypto.generateKeyPairSync('ec', { namedCurve: ec.curve });
+    const der = keyPair.publicKey.export({ type: 'spki', format: 'der' }) as Buffer;
+    return { privateKey: keyPair.privateKey, publicKeyBytes: new Uint8Array(der.slice(-ec.size)) };
   } else if (algorithm === -257) {
     // RS256: RSA with SHA-256
     const keyPair = crypto.generateKeyPairSync('rsa', {
@@ -182,13 +179,11 @@ export function signData(
   algorithm: number
 ): Buffer {
   // The data passed here should already be: authenticatorData || hash(clientDataJSON)
-  if (algorithm === -7) {
-    // ES256 signature
-    // WebAuthn spec requires DER encoding for ECDSA signatures
-
-    const sign = crypto.createSign('SHA256');
+  const ec = EC_CURVES[algorithm];
+  if (ec) {
+    const sign = crypto.createSign(ec.hash);
     sign.update(data);
-    return sign.sign(privateKey); // DER encoding (default)
+    return sign.sign(privateKey);
   } else if (algorithm === -257) {
     // RS256 signature
     const sign = crypto.createSign('SHA256');
@@ -244,11 +239,12 @@ export function createPackedAttestation(
  */
 export function selectAlgorithm(pubKeyCredParams: Array<{ alg: number; type: string }>): number {
   const supportedAlgs = pubKeyCredParams.filter(
-    param => param.alg === -7 || param.alg === -257 || param.alg === -8 || param.alg === -48
+  param => param.alg === -7 || param.alg === -35 || param.alg === -36 ||
+          param.alg === -257 || param.alg === -8 || param.alg === -48
   );
   
   if (supportedAlgs.length === 0) {
-    throw new Error('No supported algorithms found (ES256, RS256, Ed25519, or ML-DSA-44 required)');
+    throw new Error('No supported algorithms found (ES256, ES384, ES512, RS256, Ed25519, or ML-DSA-44 required)');
   }
   
   return supportedAlgs[0].alg;
@@ -350,7 +346,7 @@ export function writePKCS8PrivateKey(privateKey: crypto.KeyObject, filePath: str
 /**
  * Extract public key bytes from a private key
  * @param privateKey - The private key KeyObject
- * @param algorithm - The algorithm (-7 for ES256, -257 for RS256)
+ * @param algorithm - The algorithm (-7 for ES256, -35 for ES384, -36 for ES512, -257 for RS256, -8 for EdDSA, -48 for ML-DSA-44)
  * @returns Public key bytes in the appropriate format
  */
 export function extractPublicKeyFromPrivate(
@@ -370,10 +366,10 @@ export function extractPublicKeyFromPrivate(
   // Export the public key from the private key
   const publicKey = crypto.createPublicKey(privateKey);
   
-  if (algorithm === -7) {
-    // ES256: Extract raw public key (65 bytes: 0x04 + X + Y)
-    const publicKeyDer = publicKey.export({ type: 'spki', format: 'der' }) as Buffer;
-    return new Uint8Array(publicKeyDer.slice(-65));
+  const ec = EC_CURVES[algorithm];
+  if (ec) {
+    const der = publicKey.export({ type: 'spki', format: 'der' }) as Buffer;
+    return new Uint8Array(der.slice(-ec.size));
   } else if (algorithm === -257) {
     // RS256: Export full DER format
     const publicKeyDer = publicKey.export({ type: 'spki', format: 'der' }) as Buffer;
@@ -390,7 +386,7 @@ export function extractPublicKeyFromPrivate(
 /**
  * Detect algorithm from private key
  * @param privateKey - The private key KeyObject
- * @returns Algorithm number (-7 for ES256, -257 for RS256)
+ * @returns Algorithm number (-7 for ES256, -35 for ES384, -36 for ES512, -257 for RS256, -8 for EdDSA, -48 for ML-DSA-44)
  */
 export function detectAlgorithmFromKey(privateKey: crypto.KeyObject): number {
   // Check if it's an ML-DSA-44 key (custom object)
@@ -402,12 +398,11 @@ export function detectAlgorithmFromKey(privateKey: crypto.KeyObject): number {
   const keyType = privateKey.asymmetricKeyType;
   
   if (keyType === 'ec') {
-    // Check if it's P-256 curve
-    const keyDetails = privateKey.asymmetricKeyDetails;
-    if (keyDetails && keyDetails.namedCurve === 'prime256v1') {
-      return -7; // ES256
-    }
-    throw new Error('Only P-256 (prime256v1) EC keys are supported');
+    const curve = privateKey.asymmetricKeyDetails?.namedCurve;
+    if (curve === 'prime256v1') return -7;
+    if (curve === 'secp384r1')  return -35;
+    if (curve === 'secp521r1')  return -36;
+    throw new Error('Only P-256, P-384, and P-521 EC keys are supported');
   } else if (keyType === 'rsa') {
     return -257; // RS256
   } else if (keyType === 'ed25519') {

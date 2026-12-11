@@ -168,7 +168,7 @@ export interface StoredCredential {
   userHandle?: Uint8Array;
   
   /**
-   * Algorithm used (-7 for ES256, -257 for RS256)
+   * Algorithm used (-7 for ES256, -35 for ES384, -36 for ES512, -257 for RS256)
    */
   algorithm: number;
 }
